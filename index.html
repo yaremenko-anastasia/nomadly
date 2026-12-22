@@ -133,6 +133,18 @@ main.guide{background:#fff8ee}
 @media(max-width:370px){.guide nav button{font-size:10px}.maptools{gap:3px}}
 .nompin{border-radius:50%}
 .nompin:before{content:'';position:absolute;bottom:-5px;left:12px;width:8px;height:8px;transform:rotate(45deg);background:#134ed6;border-right:2px solid white;border-bottom:2px solid white}
+.newpin{width:100%;background:#124de0;color:white;border-radius:16px;margin:4px 0 12px}
+.aiming .newpin{display:none}
+.pinform input:not([type=file]){padding:11px;border-radius:14px;margin:6px 0 12px}
+.pinform img{width:100%;max-height:32dvh;object-fit:contain;margin-top:8px}
+.pinform .pickpic{position:relative;display:block;text-align:center;padding:12px;border-radius:14px;background:#e7f0ff;color:#124bc4;margin:10px 0;overflow:hidden}
+.pickpic input{position:absolute;inset:0;opacity:0;height:100%;padding:0}
+.pinform .removePin,.pinform [role=status]{color:#a63828}
+.pinform button:disabled{opacity:.55}
+.pininfo .pinphoto{width:100%;height:82px;object-fit:cover;display:block;border-radius:10px;margin-bottom:6px;cursor:pointer}
+.pininfo div:has(img){max-height:134px}
+.pininfo strong,.pinlist strong{overflow-wrap:anywhere}
+.refreshApp{position:fixed;top:10px;left:5%;width:90%;background:#123877;color:white;border-radius:20px;z-index:3000}
 </style>
 <main></main>
 <script>
@@ -1225,13 +1237,80 @@ function visitFeed(el,bank){
  load()
 }
 
-function showAtlas(box,selected){
+let customDB
+function pinStore(mode,operation){
+ if(!customDB)customDB=new Promise((resolve,reject)=>{
+  const request=indexedDB.open('nomadly-private-pins',1)
+  request.onupgradeneeded=()=>request.result.createObjectStore('pins',{keyPath:'id'})
+  request.onsuccess=()=>resolve(request.result)
+  request.onerror=()=>reject(request.error)
+ })
+ return customDB.then(db=>new Promise((resolve,reject)=>{
+  const tx=db.transaction('pins',mode),req=operation(tx.objectStore('pins'))
+  tx.oncomplete=()=>resolve(req.result)
+  tx.onabort=()=>reject(tx.error)
+ }))
+}
+async function pinPhoto(file){
+ const img=new Image(),url=URL.createObjectURL(file)
+ try{
+  img.src=url;await img.decode()
+  const canvas=document.createElement('canvas'),scale=Math.min(1,1200/Math.max(img.width,img.height))
+  canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale))
+  canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height)
+  const result=canvas.toDataURL('image/jpeg',.8)
+  canvas.width=canvas.height=1
+  if(!result.startsWith('data:image/jpeg'))throw Error()
+  return result
+ }finally{URL.revokeObjectURL(url)}
+}
+function pinEditor(existing,point,finish){
+ const dlg=document.createElement('dialog')
+ dlg.className='detail notebook pinform'
+ dlg.innerHTML='<form><small>МОЯ КАРТА</small><h2>'+(existing?'Моє місце':'Нова шпилька')+'</h2><label>Назва місця<input required maxlength="90" placeholder="Наприклад, кав’ярня біля моря"></label><label>Мої враження<textarea rows="3" maxlength="1500" placeholder="Що тут сподобалось?"></textarea></label><img alt="Фото місця" hidden><label class="pickpic">＋ Вибрати фото<input type="file" accept="image/*"></label><button type="button" hidden>Прибрати фото</button><p>Фото й нотатка залишаться в цьому застосунку на пристрої.</p><div role="status"></div><button type="submit" class="go">Зберегти шпильку</button><button type="button">Скасувати</button>'+(existing?'<button type="button" class="removePin">Видалити шпильку</button>':'')+'</form>'
+ const form=dlg.firstChild,[name,file]=form.querySelectorAll('input'),note=form.querySelector('textarea'),img=form.querySelector('img'),[remove,submit,cancel,del]=form.querySelectorAll('button'),status=form.querySelector('[role=status]')
+ name.value=existing?.title||'';note.value=existing?.note||''
+ let photo=existing?.photo||''
+ function display(){img.hidden=remove.hidden=!photo;if(photo)img.src=photo;else img.removeAttribute('src')}
+ display()
+ remove.onclick=()=>{photo='';file.value='';display()}
+ file.onchange=async()=>{
+  const f=file.files[0];if(!f)return
+  submit.disabled=file.disabled=remove.disabled=true;status.textContent='Готую фото…'
+  try{photo=await pinPhoto(f);display();status.textContent=''}
+  catch{status.textContent='Не вдалося прочитати фото. Спробуй JPEG або PNG.'}
+  finally{submit.disabled=file.disabled=remove.disabled=false}
+ }
+ async function persist(drop){
+  submit.disabled=cancel.disabled=true;if(del)del.disabled=true
+  const id=existing?.id||'pin-'+crypto.randomUUID()
+  const data={id,title:name.value.trim(),point,photo,note:note.value.trim(),done:existing?.done||Date.now()}
+  try{await pinStore('readwrite',store=>drop?store.delete(id):store.put(data))}
+  catch{status.textContent='Не вдалося зберегти зміни. Перевір вільне місце.';submit.disabled=cancel.disabled=false;if(del)del.disabled=false;return}
+  dlg.close();finish(drop?null:id)
+ }
+ form.onsubmit=e=>{e.preventDefault();if(!name.value.trim()){status.textContent='Введи назву місця.';return}if(!submit.disabled)persist(false)}
+ cancel.onclick=()=>dlg.close()
+ if(del)del.onclick=()=>{if(confirm('Видалити шпильку разом із фото й враженнями?'))persist(true)}
+ root.append(dlg);dlg.onclose=()=>dlg.remove();dlg.showModal()
+}
+let mapRender=0
+async function showAtlas(box,selected){
+ const renderId=++mapRender
+ let custom={},storageError=false
+ try{const all=await pinStore('readonly',store=>store.getAll());custom=Object.fromEntries(all.map(v=>[v.id,v]))}catch{storageError=true}
+ if(!box.isConnected||renderId!==mapRender)return
+ const entries={...journal,...custom}
  box.classList.remove('aiming')
  const ids=Object.keys(journal).filter(id=>Object.hasOwn(guide,id)&&journal[id].done&&(['coffee','vet','dog','shop','noodles','language'].includes(id)||placesXY[id])).sort((a,b)=>journal[b].done-journal[a].done)
- const point=id=>journal[id].point||placesXY[id]
+ ids.unshift(...Object.keys(custom).reverse())
+ const point=id=>entries[id].point||placesXY[id]
  const pins=ids.filter(point)
- box.innerHTML='<h1>Моя карта</h1><div class="maptools"><strong>Шпильки · '+pins.length+'</strong><button>Світ</button><button>Мої місця</button></div><div id="atlas" aria-label="Карта відвіданих місць"></div><div class="mapmsg" role="status"></div><div class="pinlist"></div>'
+ box.innerHTML='<h1>Моя карта</h1><div class="maptools"><strong>Шпильки · '+pins.length+'</strong><button>Світ</button><button>Мої місця</button></div><button class="newpin">＋ Додати шпильку</button><div id="atlas" aria-label="Карта відвіданих місць"></div><div class="mapmsg" role="status"></div><div class="pinlist"></div>'
  const msg=box.querySelector('.mapmsg'),list=box.querySelector('.pinlist')
+ const add=box.querySelector('.newpin')
+ if(storageError){add.disabled=true;add.textContent='Сховище шпильок недоступне'}
+ add.onclick=()=>place(null)
  const map=atlas=L.map('atlas',{minZoom:0,maxZoom:19,worldCopyJump:true,attributionControl:false})
  map.zoomControl.setPosition('bottomleft');L.control.attribution({prefix:false}).addTo(map)
  const layer=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',maxZoom:19}).addTo(map)
@@ -1245,13 +1324,22 @@ function showAtlas(box,selected){
  function redraw(id){map.remove();showAtlas(box,id)}
  function place(id){
   map.closePopup()
-  map.setView(point(id)||[16.06,108.23],16)
-  msg.innerHTML='<strong>Пересунь карту під прицілом</strong><div><button>Зберегти точку</button><button>Скасувати</button></div>'
+  if(id)map.setView(point(id)||[16.06,108.23],16)
+  msg.innerHTML='<strong>Пересунь карту або торкнися місця</strong><div><button>Зберегти точку</button><button>Скасувати</button></div>'
   box.classList.add('aiming')
   const [save,cancel]=msg.querySelectorAll('button')
-  save.onclick=()=>{const c=map.getCenter().wrap();if(writeEntry(id,{point:[c.lat,c.lng]}))redraw(id)}
+  if(!id)save.textContent='Далі →'
+  save.onclick=async()=>{
+   const c=map.getCenter().wrap(),coords=[c.lat,c.lng]
+   if(!id)return pinEditor(null,coords,redraw)
+   if(custom[id]){
+    try{await pinStore('readwrite',store=>store.put({...custom[id],point:coords}));redraw(id)}
+    catch{alert('Не вдалося перемістити шпильку.')}
+   }else if(writeEntry(id,{point:coords}))redraw(id)
+  }
   cancel.onclick=()=>redraw()
  }
+ map.on('click',e=>{if(box.classList.contains('aiming'))map.panTo(e.latlng,{animate:false})})
  function focus(id){
   if(box.classList.contains('aiming'))return
   if(!point(id))return place(id)
@@ -1259,22 +1347,46 @@ function showAtlas(box,selected){
   markers[id].openPopup()
  }
  for(const id of ids){
-  const [emoji,title]=guide[id],entry=journal[id]
+  const entry=entries[id],own=custom[id]
+  const [emoji,title]=own?['📍',own.title]:guide[id]
   const item=document.createElement('button')
-  item.innerHTML='<span>'+emoji+'</span><span><strong>'+title+'</strong><small>'+(!point(id)?'＋ Вказати точку':entry.note?esc(entry.note):'Додати враження')+'</small></span>›'
+  item.innerHTML='<span>'+emoji+'</span><span><strong>'+esc(title)+'</strong><small>'+(!point(id)?'＋ Вказати точку':entry.note?esc(entry.note):'Додати враження')+'</small></span>›'
   item.onclick=()=>focus(id)
   list.append(item)
   if(!point(id))continue
   const card=document.createElement('div')
   card.className='pininfo'
-  card.innerHTML='<strong>'+title+'</strong><small>'+new Date(entry.done).toLocaleDateString('uk-UA')+' · позначено</small><div>'+esc(entry.note||'Вражень поки немає.')+'</div><button>'+(entry.note?'Редагувати':'＋ Враження')+'</button><button>Змінити точку</button>'
+  card.innerHTML='<strong>'+esc(title)+'</strong><small>'+new Date(entry.done).toLocaleDateString('uk-UA')+' · позначено</small><div>'+esc(entry.note||'Вражень поки немає.')+'</div><button>'+(own||entry.note?'Редагувати':'＋ Враження')+'</button><button>Змінити точку</button>'
   const [edit,move]=card.querySelectorAll('button')
-  edit.onclick=()=>editNote(id,()=>redraw(id))
+  if(own?.photo){
+   const img=document.createElement('img')
+   img.src=own.photo;img.alt=title;img.className='pinphoto'
+   card.querySelector('div').prepend(img)
+   img.onclick=()=>pinEditor(own,point(id),redraw)
+  }
+  edit.onclick=()=>own?pinEditor(own,point(id),redraw):editNote(id,()=>redraw(id))
   move.onclick=()=>place(id)
   markers[id]=L.marker(point(id),{title,alt:title,icon:L.divIcon({className:'nompin',html:'<span>'+emoji+'</span>',iconSize:[36,36],iconAnchor:[18,38],popupAnchor:[0,-36]})}).addTo(map).bindPopup(card,{maxWidth:210,minWidth:165})
  }
  reset();fit()
- if(selected)focus(selected)
+ if(selected&&markers[selected])focus(selected)
+}
+
+if(location.protocol==='https:'){
+ const release=2026122201
+ async function checkBuild(){
+  try{
+   const res=await fetch('./release.json?t='+Math.floor(Date.now()/60000),{cache:'no-store'})
+   const latest=(await res.json()).version
+   if(!Number.isSafeInteger(latest)||latest<=release||document.querySelector('.refreshApp'))return
+   const button=document.createElement('button')
+   button.className='refreshApp';button.textContent='Доступне оновлення · Оновити Nomadly'
+   button.onclick=()=>location.replace('./?v='+latest)
+   document.body.append(button)
+  }catch{}
+ }
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkBuild()})
+ checkBuild()
 }
 </script><script>
 const previous=readGuide('trip',null)
