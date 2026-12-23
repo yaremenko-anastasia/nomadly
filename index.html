@@ -1667,7 +1667,7 @@ async function showAtlas(box,selected){
 }
 
 if(location.protocol==='https:'){
- const release=2026122212
+ const release=2026122213
  async function checkBuild(){
   try{
    const res=await fetch('./release.json?t='+Math.floor(Date.now()/60000),{cache:'no-store'})
@@ -1913,13 +1913,7 @@ function routeLayer(map,frame){
  function clear(){releaseWalk?.();releaseWalk=null;group.clearLayers();panel.hidden=true}
  map.once('unload',clear)
  panel.firstChild.onclick=clear
- async function draw(point,title,mode,signal,update){
-  if(!navigator.geolocation)throw Error('Геолокація недоступна на цьому пристрої.')
-  update('Визначаю місце старту…')
-  const {coords}=await new Promise((ok,fail)=>navigator.geolocation.getCurrentPosition(ok,e=>fail(Error(e.code===1?'Дозволь геолокацію для Nomadly в налаштуваннях телефона.':'Не вдалося визначити старт. Спробуй ще раз.')),{enableHighAccuracy:true,maximumAge:0,timeout:14000}))
-  if(signal.aborted||map!==atlas)return
-  const origin=[coords.latitude,coords.longitude]
-  if(map.distance(origin,point)<12)throw Error('Ти вже поруч із цією шпилькою.')
+ async function calculate(origin,point,mode,signal,update){
   const pair=p=>p[1].toFixed(5)+','+p[0].toFixed(5)
   const url='https://routing.openstreetmap.de/routed-'+(mode?'car':'foot')+'/route/v1/driving/'+pair(origin)+';'+pair(point)+'?overview=full&geometries=geojson'
   update('Будую маршрут…')
@@ -1932,13 +1926,25 @@ function routeLayer(map,frame){
   }catch{throw Error('Сервіс маршрутів недоступний. Спробуй пізніше.')}
   if(signal.aborted||map!==atlas)return
   const r=data.routes?.[0]
-  if(!r?.geometry?.coordinates?.length||data.waypoints?.some(w=>w.distance>500))throw Error('Не знайдено дороги між цими точками. Перевір місце або зміни спосіб пересування.')
+  if(!(r?.geometry?.coordinates?.length>=2)||!Number.isFinite(r.distance)||!Number.isFinite(r.duration)||data.waypoints?.some(w=>w.distance>500))throw Error('Не знайдено дороги між цими точками. Перевір місце або зміни спосіб пересування.')
   const line=r.geometry.coordinates.map(([x,y])=>[y,x])
+  return {r,line}
+ }
+ async function draw(point,title,mode,signal,update){
+  if(!navigator.geolocation)throw Error('Геолокація недоступна на цьому пристрої.')
+  update('Визначаю місце старту…')
+  const {coords}=await new Promise((ok,fail)=>navigator.geolocation.getCurrentPosition(ok,e=>fail(Error(e.code===1?'Дозволь геолокацію для Nomadly в налаштуваннях телефона.':'Не вдалося визначити старт. Спробуй ще раз.')),{enableHighAccuracy:true,maximumAge:0,timeout:14000}))
+  if(signal.aborted||map!==atlas)return
+  const origin=[coords.latitude,coords.longitude]
+  if(map.distance(origin,point)<12)throw Error('Ти вже поруч із цією шпилькою.')
+  const result=await calculate(origin,point,mode,signal,update)
+  if(!result)return
+  const {r,line}=result
   clear();map.closePopup()
   const stroke=(pts,color,weight)=>L.polyline(pts,{color,weight,interactive:false}).addTo(group)
   map.fire('routestart')
-  stroke(line,'#fff',10)
-  if(!mode)stroke(line,'#98a8be',5)
+  const border=stroke(line,'#fff',10)
+  const base=!mode&&stroke(line,'#98a8be',5)
   const path=stroke(line,'#174ce1',6)
   const marker=L.circleMarker(origin,{color:'#fff',fillColor:'#174ce1',fillOpacity:1,radius:9,weight:3,interactive:false}).addTo(group)
   const minutes=Math.max(1,Math.round(r.duration/60))
@@ -1947,7 +1953,7 @@ function routeLayer(map,frame){
   panel.querySelector('strong').textContent=(mode?'Автомобілем':'Пішки')+' · '+distance+' · ≈ '+time
   panel.querySelector('div').textContent='До '+title+(coords.accuracy>100?' · Низька точність геолокації':'')
   panel.hidden=false
-  if(!mode&&line.length>1)releaseWalk=liveWalk(panel,map,line,r,marker,path)
+  if(!mode&&line.length>1)releaseWalk=liveWalk(panel,map,line,r,marker,path,border,base,point,(from,signal)=>calculate(from,point,0,signal,()=>{}))
   map.fitBounds(path.getBounds().extend(origin).extend(point),{paddingTopLeft:[32,105],paddingBottomRight:[32,54],maxZoom:18,animate:false})
   requestAnimationFrame(()=>frame.scrollIntoView({block:'center'}))
  }
@@ -1977,18 +1983,49 @@ function walkMatcher(line){
   return {...best,fraction:total?best.along/total:0}
  }
 }
-function liveWalk(panel,map,line,r,marker,path){
+function liveWalk(panel,map,line,r,marker,path,border,base,destination,rebuild){
  const controls=document.createElement('section')
  controls.className='walkControls'
- controls.innerHTML='<progress max="1" value="0" aria-label="Пройдено"></progress><div role="status">Геопозиція оновлюється, поки карта відкрита й екран активний.</div><button>Почати прогулянку</button>'
+ controls.innerHTML='<progress max="1" value="0" aria-label="Пройдено"></progress><div role="status">Тримай карту відкритою. Якщо зійдеш з маршруту, Nomadly автоматично надішле нову точку старту й фініш до FOSSGIS для перерахунку. Запит зберігається в журналі сервера.</div><button>Почати прогулянку</button>'
  panel.querySelector('small').before(controls)
  const button=controls.querySelector('button'),status=controls.querySelector('div'),bar=controls.querySelector('progress'),headline=panel.querySelector('strong')
  const center=()=>{map.setView(marker.getLatLng(),17);frameWalk()}
  map.on('walkcenter',center)
- const match=walkMatcher(line)
+ let match=walkMatcher(line)
+ let offCount=0,offSince=0,nextAttempt=0,pendingRoute,latest
+ function resetDeviation(){
+  offCount=0
+  pendingRoute?.abort()
+  pendingRoute=null
+ }
+ async function reroute(pt){
+  const request=new AbortController()
+  pendingRoute=request
+  nextAttempt=Date.now()+30000
+  const timeout=setTimeout(()=>request.abort(),14000)
+  status.textContent='Перебудовую маршрут до шпильки…'
+  try{
+   const next=await rebuild(pt,request.signal)
+   if(pendingRoute!==request||!active||document.hidden)return
+   if(!next||request.signal.aborted||map.distance(pt,next.line[0])>65)throw Error()
+   const matcher=walkMatcher(next.line)
+   const current=[latest.latitude,latest.longitude]
+   if(matcher(current).gap>Math.max(32,latest.accuracy))throw Error()
+   pendingRoute=null;offCount=0
+   line=next.line;r=next.r;match=matcher
+   for(const layer of [base,border,path])layer.setLatLngs(line)
+   fix({coords:latest})
+   if(active)status.textContent='Маршрут оновлено · '+status.textContent
+  }catch{
+   if(pendingRoute===request){
+    pendingRoute=null
+    status.textContent='Не вдалося оновити шлях. Залишаю попередній маршрут і спробую ще раз.'
+   }
+  }finally{clearTimeout(timeout)}
+ }
  let active=false,watch=null,serial=0,stale,started=false
  function pause(){
-  serial++;clearTimeout(stale)
+  resetDeviation();serial++;clearTimeout(stale)
   if(watch!==null)navigator.geolocation.clearWatch(watch)
   watch=null
  }
@@ -2001,16 +2038,30 @@ function liveWalk(panel,map,line,r,marker,path){
   const pt=[coords.latitude,coords.longitude]
   clearTimeout(stale)
   stale=setTimeout(()=>status.textContent='Немає свіжої геопозиції. Показано останні дані.',25000)
-  if(coords.accuracy>50){status.textContent='Низька точність GPS. Чекаю на точнішу позицію.';return}
+  if(coords.accuracy>50){resetDeviation();status.textContent='Низька точність GPS. Чекаю на точнішу позицію.';return}
+  latest=coords
   marker.setLatLng(pt).bringToFront()
   if(!started){map.setView(pt,17,{animate:false});started=true}
   else if(!map.getBounds().pad(-.22).contains(pt))map.panTo(pt,{animate:false})
   const m=match(pt)
   if(m.gap>Math.max(32,coords.accuracy)){
    headline.textContent='Ти поза маршрутом'
-   status.textContent='Повернись до синьої лінії або проклади маршрут заново.'
+   if(map.distance(pt,destination)<15&&coords.accuracy<=25){
+    stop('Відстеження завершено.');button.hidden=true;bar.value=1
+    headline.textContent='Ти біля шпильки!'
+    return
+   }
+   if(coords.accuracy>30){resetDeviation();status.textContent='Чекаю на точнішу позицію для перерахунку.';return}
+   if(pendingRoute)return
+   const now=Date.now()
+   if(!offCount||now-offSince>45000){offCount=0;offSince=now}
+   offCount++
+   if(offCount<3||now-offSince<5000)status.textContent='Перевіряю відхилення від маршруту…'
+   else if(now<nextAttempt)status.textContent='Повторна перевірка за '+Math.ceil((nextAttempt-now)/1000)+' с'
+   else reroute(pt)
    return
   }
+  resetDeviation()
   const left=Math.max(0,1-m.fraction)
   const metres=Math.round(r.distance*left)
   const mins=Math.max(1,Math.round(r.duration*left/60))
