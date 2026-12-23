@@ -1587,7 +1587,7 @@ async function showAtlas(box,selected){
 }
 
 if(location.protocol==='https:'){
- const release=2026122204
+ const release=2026122205
  async function checkBuild(){
   try{
    const res=await fetch('./release.json?t='+Math.floor(Date.now()/60000),{cache:'no-store'})
@@ -1726,10 +1726,56 @@ async function syncDiary(action='auto'){
   }
   if(pending())await uploadDiary(uid,remote)
   showSync(lastState())
+  if(action==='manual'){const info=document.querySelector('.cloudTotals');if(info)info.textContent='В акаунті · '+diaryTotals((await remoteCopy(uid)).contents)}
  }catch{showSync('Не вдалося синхронізувати. Дані залишилися на пристрої. Перевір інтернет і повтори спробу.')}
  finally{working=false;if(atStart!==changed&&diaryOwner&&pending()){clearTimeout(syncTimer);syncTimer=setTimeout(()=>syncDiary(),1200)}}
 }
 window.addEventListener('online',()=>syncDiary())
+function diaryTotals({journal={},pins=[]}){
+ const entries=Object.entries(journal)
+ const count=pins.filter(p=>!p.id.startsWith('album:')).length+entries.filter(([id,v])=>v.done&&Object.hasOwn(guide,id)&&(placesXY[id]||['coffee','vet','dog','shop','noodles','language'].includes(id))).length
+ const notes=[...Object.values(journal),...pins].filter(v=>v.note?.trim()).length
+ return 'Шпильки · '+count+'   Фото · '+pins.reduce((n,p)=>n+pinPictures(p).length,0)+'   Враження · '+notes
+}
+async function deviceRecords(uid){
+ const guest=JSON.parse(localStorage.getItem('nomadly-journal-danang-v1')||'{}')
+ const existing=new Set((await pinStore('readonly',s=>s.getAllKeys(),uid)))
+ const pins=(await pinStore('readonly',s=>s.getAll(),'')).filter(p=>!existing.has(p.id)&&(!p.id.startsWith('album:')||!Object.hasOwn(journal,p.id.slice(6))))
+ const extra=Object.fromEntries(Object.entries(guest).filter(([id])=>!Object.hasOwn(journal,id)))
+ return {pins,journal:extra}
+}
+function accountRecords(dlg,out){
+ const uid=diaryOwner
+ if(!uid||uid!==cloudUser?.id)return
+ const info=document.createElement('p'),add=document.createElement('button')
+ info.className='cloudTotals';add.className='go';add.hidden=true
+ out.before(info,add)
+ remoteCopy(uid).then(r=>{if(r)info.textContent='В акаунті · '+diaryTotals(r.contents)}).catch(()=>info.textContent='Не вдалося перевірити акаунт')
+ deviceRecords(uid).then(extra=>{
+ if(!extra.pins.length&&!Object.keys(extra.journal).length)return
+ add.hidden=false
+ add.textContent='Додати записи з цього пристрою'
+ add.onclick=async()=>{
+ if(working||cloudUser?.id!==uid)return
+ if(pending()){showSync('Спочатку синхронізуй поточні зміни.');return}
+ working=true
+ try{
+ const remote=await remoteCopy(uid)
+ if(!remote||remote.rev!==stateFor(uid).rev){showSync('Спочатку синхронізуй акаунт.');return}
+ const fresh=await deviceRecords(uid)
+ if(!confirm('Додати записи до '+cloudUser.email+'? '+diaryTotals(fresh)+'. Наявні записи залишаться без змін. Копія на пристрої збережеться.'))return
+ await pinStore('readwrite',s=>{for(const p of fresh.pins)s.add(p);return s.count()},uid)
+ markChange()
+ localStorage.setItem(localName('journal-danang-v1'),JSON.stringify({...fresh.journal,...journal}))
+ Object.assign(journal,fresh.journal)
+ await uploadDiary(uid,remote)
+ location.reload()
+ }catch{showSync('Не вдалося завершити перенесення. Копія залишилася на пристрої. Спробуй синхронізувати ще раз.')}
+ finally{working=false}
+ }
+ }).catch(()=>showSync('Не вдалося перевірити записи на пристрої.'))
+}
+
 function accountPanel(){
  const dlg=document.createElement('dialog')
  dlg.className='detail profileN'
@@ -1747,6 +1793,7 @@ function accountPanel(){
    if(error)showSync('Не вдалося відкрити Google. Повтори спробу.')
   }else await syncDiary('manual')
  }
+ accountRecords(dlg,out)
  out.hidden=!cloudUser&&!diaryOwner
  out.onclick=async()=>{
   if(working)return
