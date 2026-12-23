@@ -1587,7 +1587,7 @@ async function showAtlas(box,selected){
 }
 
 if(location.protocol==='https:'){
- const release=2026122206
+ const release=2026122207
  async function checkBuild(){
   try{
    const res=await fetch('./release.json?t='+Math.floor(Date.now()/60000),{cache:'no-store'})
@@ -1739,11 +1739,12 @@ function diaryTotals({journal={},pins=[]}){
 }
 async function deviceRecords(uid){
  const guest=JSON.parse(localStorage.getItem('nomadly-journal-danang-v1')||'{}')
- const existing=new Set((await pinStore('readonly',s=>s.getAllKeys(),uid)))
+ const profile=await pinStore('readonly',s=>s.getAll(),uid)
+ const existing=new Set(profile.map(p=>p.id))
  const all=await pinStore('readonly',s=>s.getAll(),'')
  const pins=all.filter(p=>!existing.has(p.id)&&(!p.id.startsWith('album:')||!Object.hasOwn(journal,p.id.slice(6))))
  const extra=Object.fromEntries(Object.entries(guest).filter(([id])=>!Object.hasOwn(journal,id)))
- return {pins,journal:extra,hasLocal:!!(Object.keys(guest).length||all.length)}
+ return {pins,journal:extra,guest:{journal:guest,pins:all},profile:{journal,pins:profile}}
 }
 function accountRecords(dlg,out){
  const uid=diaryOwner
@@ -1752,16 +1753,21 @@ function accountRecords(dlg,out){
  info.className='cloudTotals';add.className='go';add.textContent='Додати записи з цього пристрою'
  const status=document.createElement('p')
  status.setAttribute('role','status')
- out.before(info,add,status)
+ const local=document.createElement('p'),before=document.createElement('p')
+ out.before(info,local,before,add,status)
  remoteCopy(uid).then(r=>{if(r)info.textContent='В акаунті · '+diaryTotals(r.contents)}).catch(()=>info.textContent='Не вдалося перевірити акаунт')
  async function checkDevice(){
  status.textContent='Перевіряю записи до входу…'
  const extra=await deviceRecords(uid)
+ const summary=d=>diaryTotals(d)+' · Виконано завдань · '+Object.values(d.journal).filter(e=>e.done).length
+ local.textContent='На пристрої в профілі · '+summary(extra.profile)
+ before.textContent='До входу · '+summary(extra.guest)
  if(extra.pins.length||Object.keys(extra.journal).length){
  status.textContent='Можна додати · '+diaryTotals(extra)+' · Записів у журналі · '+Object.keys(extra.journal).length
  return extra
  }
- status.textContent=extra.hasLocal?'Записи до входу знайдено, але їхні місця вже є в журналі. Дані не замінено.':'Тут немає записів до входу. Якщо ти додавала шпильки в Safari, Chrome або через іконку на головному екрані, відкрий Nomadly саме там.'
+ const hasPins=extra.guest.pins.length||Object.entries(extra.guest.journal).some(([id,v])=>v.done&&Object.hasOwn(guide,id)&&(placesXY[id]||['coffee','vet','dog','shop','noodles','language'].includes(id)))
+ status.textContent=hasPins?'Є записи з однаковими ідентифікаторами. Вміст і фото можуть відрізнятися. Нічого не замінено.':'До входу тут немає шпильок і фото. Перевір, де ти їх додавала — через іконку Nomadly на головному екрані, Safari чи Chrome.'
  return null
  }
  checkDevice().catch(()=>status.textContent='Не вдалося прочитати записи. Натисни кнопку, щоб повторити перевірку.')
