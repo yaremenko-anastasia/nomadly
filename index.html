@@ -251,6 +251,15 @@ main.guide .passCover h1{position:relative;z-index:1;font-size:clamp(20px,6vw,28
 .hits button{width:100%;display:block;text-align:left;border-bottom:1px solid #d9e1ef;font-size:15px;padding:13px 6px;overflow-wrap:anywhere}
 .geoFields small{display:block;font-size:13px;margin-bottom:5px}
 .geoFields .autoCity{margin:0 0 9px}
+.pininfo>button.routeTo{display:block;width:100%;min-height:41px;font-size:14px;color:white;background:#124de0;border-radius:22px}
+.directions h2{overflow-wrap:anywhere}
+.directions .travelModes{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0 20px}
+.directions .travelModes button{flex:auto;font-size:13px;background:#e7efff;color:#1041a1;padding:9px;min-height:44px;border-radius:22px}
+.directions .travelModes [aria-pressed=true]{color:white;background:#1048cb}
+.detail.directions a{display:block;text-align:center;border-radius:20px;padding:14px;margin:9px 0;font-size:16px;font-weight:700;color:#fff;background:#112c55;text-decoration:none}
+.detail.directions a+a{background:#1452da}
+.detail.directions a:after{content:none}
+.directions p:last-child{font-size:13px;color:#506280;margin:16px 0 0}
 </style>
 <main></main>
 <script>
@@ -1618,6 +1627,11 @@ async function showAtlas(box,selected){
   card.className='pininfo'
   card.innerHTML='<strong>'+esc(title)+'</strong><small>'+new Date(entry.done).toLocaleDateString('uk-UA')+' · позначено</small><div>'+esc(entry.note||'Вражень поки немає.')+'</div><button>'+(own||entry.note?'Редагувати':'＋ Враження')+'</button><button>Змінити точку</button>'
   const [edit,move]=card.querySelectorAll('button')
+  const route=document.createElement('button')
+  route.className='routeTo'
+  route.textContent='↗ Маршрут'
+  route.onclick=()=>directions(title,point(id))
+  card.insertBefore(route,edit)
   if(pics.length){
    const strip=document.createElement('section')
    card.insertBefore(strip,card.querySelector('div'))
@@ -1631,14 +1645,14 @@ async function showAtlas(box,selected){
   }
   edit.onclick=()=>own?pinEditor(own,point(id),redraw):editNote(id,()=>redraw(id))
   move.onclick=()=>place(id)
-  markers[id]=L.marker(point(id),{title,alt:title,icon:L.divIcon({className:own?'nompin custom':'nompin',html:face,iconSize:[44,44],iconAnchor:[22,49],popupAnchor:[0,-43]})}).addTo(map).bindPopup(card,{maxWidth:216,minWidth:172,autoPanPaddingTopLeft:[8,18]})
+  markers[id]=L.marker(point(id),{title,alt:title,icon:L.divIcon({className:own?'nompin custom':'nompin',html:face,iconSize:[44,44],iconAnchor:[22,49],popupAnchor:[0,-43]})}).addTo(map).bindPopup(card,{maxHeight:285,maxWidth:216,minWidth:172,autoPanPaddingTopLeft:[8,18]})
  }
  reset();fit()
  if(selected&&markers[selected])focus(selected)
 }
 
 if(location.protocol==='https:'){
- const release=2026122209
+ const release=2026122210
  async function checkBuild(){
   try{
    const res=await fetch('./release.json?t='+Math.floor(Date.now()/60000),{cache:'no-store'})
@@ -1830,6 +1844,26 @@ function mapFinder(box,map,frame,place){
    frame.scrollIntoView({block:'center'})
   },err=>{locate.disabled=false;status.textContent=err.code===1?'Дозволь доступ до геопозиції в налаштуваннях пристрою або браузера.':'Не вдалося визначити місце. Спробуй ще раз.'},{enableHighAccuracy:true,timeout:12000,maximumAge:0})
  }
+}
+
+function directions(title,point){
+ const dlg=document.createElement('dialog')
+ dlg.className='detail directions'
+ dlg.setAttribute('aria-labelledby','routeTitle')
+ dlg.innerHTML='<button class="close" aria-label="Закрити">×</button><small>МАРШРУТ</small><h2 id="routeTitle"></h2><p>Від моєї геопозиції</p><div class="travelModes" role="group" aria-label="Спосіб пересування"><button>Пішки</button><button>Автомобілем</button><button>Транспортом</button></div><a target="_blank" rel="noopener noreferrer">Apple Maps ↗</a><a target="_blank" rel="noopener noreferrer">Google Maps ↗</a><p>Обраний навігатор отримає координати шпильки й визначить старт. Якщо геолокацію вимкнено, вкажи його вручну.</p>'
+ dlg.querySelector('h2').textContent=title
+ const buttons=dlg.querySelectorAll('.travelModes button'),[apple,google]=dlg.querySelectorAll('a')
+ const dest=point.map(n=>Number(n).toFixed(6)).join(',')
+ function mode(i){
+  buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
+  apple.href='https://maps.apple.com/?daddr='+dest+'&dirflg='+['w','d','r'][i]
+  google.href='https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(dest)+'&travelmode='+['walking','driving','transit'][i]
+ }
+ buttons.forEach((b,i)=>b.onclick=()=>mode(i))
+ mode(0)
+ dlg.querySelector('.close').onclick=()=>dlg.close()
+ dlg.onclose=()=>dlg.remove()
+ root.append(dlg);dlg.showModal()
 }
 </script><script>const cloud=window.supabase.createClient('https://esxocoksamxuslpufiwa.supabase.co','sb_publishable_Na4awUs4WBzTmefUdbcp7Q_gq-I8TR2',{auth:{storageKey:'nomadly-session',flowType:'pkce'}})
 const photoVault=cloud.storage.from('diary-images')
