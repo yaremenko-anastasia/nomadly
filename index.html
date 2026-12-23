@@ -1587,7 +1587,7 @@ async function showAtlas(box,selected){
 }
 
 if(location.protocol==='https:'){
- const release=2026122205
+ const release=2026122206
  async function checkBuild(){
   try{
    const res=await fetch('./release.json?t='+Math.floor(Date.now()/60000),{cache:'no-store'})
@@ -1740,29 +1740,40 @@ function diaryTotals({journal={},pins=[]}){
 async function deviceRecords(uid){
  const guest=JSON.parse(localStorage.getItem('nomadly-journal-danang-v1')||'{}')
  const existing=new Set((await pinStore('readonly',s=>s.getAllKeys(),uid)))
- const pins=(await pinStore('readonly',s=>s.getAll(),'')).filter(p=>!existing.has(p.id)&&(!p.id.startsWith('album:')||!Object.hasOwn(journal,p.id.slice(6))))
+ const all=await pinStore('readonly',s=>s.getAll(),'')
+ const pins=all.filter(p=>!existing.has(p.id)&&(!p.id.startsWith('album:')||!Object.hasOwn(journal,p.id.slice(6))))
  const extra=Object.fromEntries(Object.entries(guest).filter(([id])=>!Object.hasOwn(journal,id)))
- return {pins,journal:extra}
+ return {pins,journal:extra,hasLocal:!!(Object.keys(guest).length||all.length)}
 }
 function accountRecords(dlg,out){
  const uid=diaryOwner
  if(!uid||uid!==cloudUser?.id)return
  const info=document.createElement('p'),add=document.createElement('button')
- info.className='cloudTotals';add.className='go';add.hidden=true
- out.before(info,add)
+ info.className='cloudTotals';add.className='go';add.textContent='Додати записи з цього пристрою'
+ const status=document.createElement('p')
+ status.setAttribute('role','status')
+ out.before(info,add,status)
  remoteCopy(uid).then(r=>{if(r)info.textContent='В акаунті · '+diaryTotals(r.contents)}).catch(()=>info.textContent='Не вдалося перевірити акаунт')
- deviceRecords(uid).then(extra=>{
- if(!extra.pins.length&&!Object.keys(extra.journal).length)return
- add.hidden=false
- add.textContent='Додати записи з цього пристрою'
+ async function checkDevice(){
+ status.textContent='Перевіряю записи до входу…'
+ const extra=await deviceRecords(uid)
+ if(extra.pins.length||Object.keys(extra.journal).length){
+ status.textContent='Можна додати · '+diaryTotals(extra)+' · Записів у журналі · '+Object.keys(extra.journal).length
+ return extra
+ }
+ status.textContent=extra.hasLocal?'Записи до входу знайдено, але їхні місця вже є в журналі. Дані не замінено.':'Тут немає записів до входу. Якщо ти додавала шпильки в Safari, Chrome або через іконку на головному екрані, відкрий Nomadly саме там.'
+ return null
+ }
+ checkDevice().catch(()=>status.textContent='Не вдалося прочитати записи. Натисни кнопку, щоб повторити перевірку.')
  add.onclick=async()=>{
- if(working||cloudUser?.id!==uid)return
+ if(working||cloudUser?.id!==uid){status.textContent='Зачекай завершення синхронізації й спробуй ще раз.';return}
  if(pending()){showSync('Спочатку синхронізуй поточні зміни.');return}
  working=true
  try{
+ const fresh=await checkDevice()
+ if(!fresh)return
  const remote=await remoteCopy(uid)
  if(!remote||remote.rev!==stateFor(uid).rev){showSync('Спочатку синхронізуй акаунт.');return}
- const fresh=await deviceRecords(uid)
  if(!confirm('Додати записи до '+cloudUser.email+'? '+diaryTotals(fresh)+'. Наявні записи залишаться без змін. Копія на пристрої збережеться.'))return
  await pinStore('readwrite',s=>{for(const p of fresh.pins)s.add(p);return s.count()},uid)
  markChange()
@@ -1773,7 +1784,7 @@ function accountRecords(dlg,out){
  }catch{showSync('Не вдалося завершити перенесення. Копія залишилася на пристрої. Спробуй синхронізувати ще раз.')}
  finally{working=false}
  }
- }).catch(()=>showSync('Не вдалося перевірити записи на пристрої.'))
+
 }
 
 function accountPanel(){
