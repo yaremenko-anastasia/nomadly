@@ -241,6 +241,16 @@ main.guide .passCover h1{position:relative;z-index:1;font-size:clamp(20px,6vw,28
 .guide .passCover .mini{mask-image:radial-gradient(ellipse at center,#000 61%,transparent 74%);max-width:138px}
 .passCover small{letter-spacing:1.4px}
 .passCover .mini[data-outfit=VN]:after{inset:0 8% 70% 6%;background:repeating-conic-gradient(from 110deg at 50% 0,#d59838 0deg,#ffdd85 3deg,#ffe6a2 9deg)}
+.finder{margin:10px 0;color:#455875;text-align:left;font-size:13px}
+.finder form{display:flex;align-items:center;padding:4px;background:white;border:1px solid #c3d8f4;border-radius:26px}
+.finder input[type=search]{font:inherit;font-size:16px;flex:1;min-width:0;border:none;padding:9px;background:transparent;margin:0}
+.finder form button,.finder .locate,.geoFields .autoCity{background:#164fd2;color:white;padding:10px 14px;border-radius:24px;font-size:14px;min-height:42px}
+.findRow{display:flex;align-items:baseline;gap:13px;margin:7px 0}
+.findRow summary{cursor:pointer;color:#315597}
+.finder .locate,.geoFields .autoCity{background:#e0edff;color:#1447af;white-space:nowrap}
+.hits button{width:100%;display:block;text-align:left;border-bottom:1px solid #d9e1ef;font-size:15px;padding:13px 6px;overflow-wrap:anywhere}
+.geoFields small{display:block;font-size:13px;margin-bottom:5px}
+.geoFields .autoCity{margin:0 0 9px}
 </style>
 <main></main>
 <script>
@@ -1469,14 +1479,14 @@ function album(container,pics,current=0,full=false){
  go(current)
 }
 
-function pinEditor(existing,point,finish,placeId){
+function pinEditor(existing,point,finish,placeId,moved=false){
  const dlg=document.createElement('dialog')
  dlg.className='detail notebook pinform'
  dlg.innerHTML='<form><small>МОЯ КАРТА</small><h2>'+(existing?'Моє місце':'Нова шпилька')+'</h2><label>Назва місця<input required maxlength="90" placeholder="Наприклад, кав’ярня біля моря"></label><label>Мої враження<textarea rows="3" maxlength="1500" placeholder="Що тут сподобалось?"></textarea></label><div class="thumbs"></div><label class="pickpic">＋ Додати фото<input multiple type="file" accept="image/*"></label><p>Фото та враження приватні.</p><div role="status"></div><button type="submit" class="go">Зберегти шпильку</button><button type="button">Скасувати</button>'+(existing&&!placeId?'<button type="button" class="removePin">Видалити шпильку</button>':'')+'</form>'
  const form=dlg.firstChild,[name,file]=form.querySelectorAll('input'),note=form.querySelector('textarea'),tray=form.querySelector('.thumbs'),[submit,cancel,del]=form.querySelectorAll('button'),status=form.querySelector('[role=status]')
  name.value=existing?.title||'';note.value=existing?.note||''
  if(placeId){name.readOnly=true;note.parentElement.hidden=true;form.querySelector('h2').textContent='Фото місця';submit.textContent='Зберегти фото'}
- const readGeo=placeId?()=>({}):geoFields(form,existing,point)
+ const readGeo=placeId?()=>({}):geoFields(form,moved?null:existing,point)
  const photos=[...pinPictures(existing)]
  function display(){
   tray.replaceChildren()
@@ -1550,6 +1560,7 @@ async function showAtlas(box,selected){
   skin(i);storeGuide('classic',!!i);layer.redraw()
  })
  const frame=box.querySelector('.mapFrame')
+ mapFinder(box,map,frame,place)
  if(layer.isLoading())frame.classList.add('waiting')
  layer.on('load',()=>frame.classList.remove('waiting'))
  const fit=()=>pins.length?map.fitBounds(pins.map(point),{paddingTopLeft:[40,112],paddingBottomRight:[40,55],maxZoom:15}):map.setView([16.06,108.23],12)
@@ -1563,7 +1574,7 @@ async function showAtlas(box,selected){
  function place(id){
   map.closePopup()
   if(id)map.setView(point(id)||[16.06,108.23],16)
-  msg.innerHTML='<strong>Пересунь карту або торкнися місця</strong><div><button>Зберегти точку</button><button>Скасувати</button></div>'
+  msg.innerHTML='<strong>Пересунь карту або торкнися місця</strong><br><small>Для визначення міста Photon отримає округлені координати точки.</small><div><button>Зберегти точку</button><button>Скасувати</button></div>'
   box.classList.add('aiming')
   const [save,cancel]=msg.querySelectorAll('button')
   if(!id)save.textContent='Далі →'
@@ -1571,7 +1582,10 @@ async function showAtlas(box,selected){
    const c=map.getCenter().wrap(),coords=[c.lat,c.lng]
    if(!id)return pinEditor(null,coords,redraw)
    if(custom[id]){
-    try{await pinStore('readwrite',store=>store.put({...custom[id],point:coords}));redraw(id)}
+    try{
+     const p={...custom[id],point:coords,country:'',city:''}
+     pinEditor(p,coords,redraw,undefined,true)
+    }
     catch{alert('Не вдалося перемістити шпильку.')}
    }else if(writeEntry(id,{point:coords}))redraw(id)
   }
@@ -1624,7 +1638,7 @@ async function showAtlas(box,selected){
 }
 
 if(location.protocol==='https:'){
- const release=2026122208
+ const release=2026122209
  async function checkBuild(){
   try{
    const res=await fetch('./release.json?t='+Math.floor(Date.now()/60000),{cache:'no-store'})
@@ -1658,7 +1672,28 @@ function geoFields(form,pin,point){
  for(const c of [...codes].sort((a,b)=>regionName(a).localeCompare(regionName(b),'uk')))select.add(new Option(flag(c)+' '+regionName(c),c))
  select.value=geo.country;town.value=geo.city
  select.onchange=()=>{if(geo.guess&&town.value===geo.city)town.value=''}
- if(geo.guess)area.append('Дананг визначено приблизно. Перевір місце.')
+ const hint=document.createElement('small'),retry=document.createElement('button')
+ hint.setAttribute('role','status')
+ retry.type='button';retry.textContent='Визначити за точкою';retry.className='autoCity'
+ area.append(hint,retry)
+ let revision=0
+ area.oninput=()=>{revision++;hint.textContent=''}
+ retry.onclick=async()=>{
+  const ticket=++revision
+  retry.disabled=true;hint.textContent='Визначаю місто й країну…'
+  try{
+   const result=await lookupPoint(point)
+   if(ticket!==revision||!area.isConnected)return
+   if(result.country){
+    select.value=result.country
+    town.value=result.city||(geo.guess&&result.country==='VN'?geo.city:'')
+   }
+   hint.textContent=result.country&&town.value?'Перевір місто й країну перед збереженням.':'Дані неповні. Перевір і доповни вручну.'
+  }catch{if(ticket===revision)hint.textContent='Перевір місто й країну вручну. Пошук недоступний.'}
+  finally{retry.disabled=false}
+ }
+ if(!pin)retry.click()
+ else if(geo.guess)hint.textContent='Місто визначено приблизно.'
  form.querySelector('label').after(area)
  return ()=>({country:select.value,city:town.value.trim()})
 }
@@ -1719,6 +1754,81 @@ async function passport(box){
   row.innerHTML='<span>'+flag(p.country)+'</span><div>'+esc(p.title)+'<small>'+esc(address||'Додати місто й країну')+(p.guess?' · приблизно':'')+'</small></div>'+(source?'✎':'')
   if(source)row.onclick=()=>pinEditor(source,p.point,()=>passport(box))
   list.append(row)
+ }
+}
+
+const geoCache=new Map()
+async function photon(route,params){
+ const path=route+'?'+new URLSearchParams(params)
+ if(geoCache.has(path))return geoCache.get(path)
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8500)
+ try{
+  const res=await fetch('https://photon.komoot.io/'+path,{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer'})
+  if(!res.ok)throw Error('lookup')
+  const rows=(await res.json()).features.filter(f=>f.geometry?.type==='Point'&&f.geometry.coordinates.every(Number.isFinite)&&f.properties)
+  if(geoCache.size>=30)geoCache.delete(geoCache.keys().next().value)
+  if(rows.length)geoCache.set(path,rows)
+  return rows
+ }finally{clearTimeout(timer)}
+}
+function geoResult(p){
+ const code=String(p.countrycode||'').toUpperCase()
+ const city=p.city||p.town||p.village||(['city','town','village','municipality'].includes(p.osm_value)?p.name:'')||(['Tokyo','東京都','Đà Nẵng','Da Nang','Hà Nội','Hồ Chí Minh'].includes(p.state)?p.state:'')
+ return {country:codes.includes(code)?code:'',city:String(city||'').slice(0,70)}
+}
+async function lookupPoint(point){
+ const [lat,lon]=point
+ const rows=await photon('reverse',{lat:lat.toFixed(3),lon:lon.toFixed(3),radius:2,limit:4})
+ const matches=rows.map(f=>geoResult(f.properties))
+ return matches.find(x=>x.city&&x.country)||matches[0]||{}
+}
+function mapFinder(box,map,frame,place){
+ const finder=document.createElement('div')
+ finder.className='finder'
+ finder.innerHTML='<form><input type="search" maxlength="180" required aria-label="Адреса або назва місця" placeholder="Адреса або назва місця"><button aria-label="Шукати">Пошук</button></form><div class="findRow"><button class="locate">◎ Де я</button><details><summary>Як працює пошук</summary>Photon отримує адресу під час пошуку та округлені координати під час визначення міста. Геолокація одноразова й не записується в щоденник. Карту надає OpenStreetMap.</details></div><div role="status"></div><div class="hits"></div>'
+ frame.before(finder)
+ const form=finder.querySelector('form'),input=form.firstChild,locate=finder.querySelector('.locate'),status=finder.querySelector('[role=status]'),hits=finder.lastChild
+ let dot,range,sequence=0
+ const live=()=>box.isConnected&&atlas===map
+ input.oninput=()=>{sequence++;hits.replaceChildren();status.textContent=''}
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  const q=input.value.trim(),n=++sequence
+  if(!q)return
+  hits.replaceChildren();status.textContent='Шукаю…'
+  try{
+   const rows=await photon('api',{q,limit:5})
+   if(!live()||n!==sequence)return
+   status.textContent=rows.length?'Обери місце на карті':'Нічого не знайдено. Додай місто або спробуй місцеву назву.'
+   for(const f of rows){
+    const p=f.properties,[lng,lat]=f.geometry.coordinates,geo=geoResult(p)
+    const label=[...new Set([p.name,[p.street,p.housenumber].filter(Boolean).join(' '),geo.city,p.state,regionName(geo.country)||p.country].filter(Boolean))].join(', ')
+    const b=document.createElement('button')
+    b.textContent=label||q
+    b.onclick=()=>{
+     hits.replaceChildren();status.textContent='';input.value=label||q;input.blur()
+     if(!box.classList.contains('aiming'))place(null)
+     map.closePopup();map.setView([lat,lng],17,{animate:false})
+     frame.scrollIntoView({block:'center'})
+    }
+    hits.append(b)
+   }
+  }catch{if(live()&&n===sequence)status.textContent='Пошук недоступний. Спробуй пізніше або вибери точку вручну.'}
+ }
+ locate.onclick=()=>{
+  if(!navigator.geolocation){status.textContent='Геолокація недоступна.';return}
+  locate.disabled=true;sequence++;hits.replaceChildren();status.textContent='Визначаю твоє місце…'
+  navigator.geolocation.getCurrentPosition(({coords})=>{
+   if(!live())return
+   locate.disabled=false
+   const pt=[coords.latitude,coords.longitude]
+   if(dot){dot.remove();range.remove()}
+   map.closePopup();map.setView(pt,16,{animate:false})
+   range=L.circle(pt,{radius:coords.accuracy,color:'#1466ed',weight:1,fillOpacity:.1,interactive:false}).addTo(map)
+   dot=L.circleMarker(pt,{radius:8,color:'white',weight:3,fillColor:'#1263ff',fillOpacity:1,interactive:false}).addTo(map)
+   status.textContent='Синя точка · точність близько '+Math.ceil(coords.accuracy)+' м'
+   frame.scrollIntoView({block:'center'})
+  },err=>{locate.disabled=false;status.textContent=err.code===1?'Дозволь доступ до геопозиції в налаштуваннях пристрою або браузера.':'Не вдалося визначити місце. Спробуй ще раз.'},{enableHighAccuracy:true,timeout:12000,maximumAge:0})
  }
 }
 </script><script>const cloud=window.supabase.createClient('https://esxocoksamxuslpufiwa.supabase.co','sb_publishable_Na4awUs4WBzTmefUdbcp7Q_gq-I8TR2',{auth:{storageKey:'nomadly-session',flowType:'pkce'}})
