@@ -260,6 +260,14 @@ main.guide .passCover h1{position:relative;z-index:1;font-size:clamp(20px,6vw,28
 .detail.directions a+a{background:#1452da}
 .detail.directions a:after{content:none}
 .directions p:last-child{font-size:13px;color:#506280;margin:16px 0 0}
+.directions .drawRoute{width:100%;border-radius:24px;padding:14px 8px;background:#144be0;color:white;font-size:16px;font-weight:750}
+.directions .routePrivacy,.routeStatus{font-size:13px;color:#495e79;margin:9px 0 16px}
+.routeStatus:not(:empty){font-weight:700;color:#1543ad}
+.detail.directions a,.detail.directions a+a{background:#e9effd;color:#123e90;font-size:14px;padding:10px}
+.routePanel{margin:12px 0 0;border-radius:20px;background:#e3efff;color:#0d3777;padding:13px 15px;font-size:14px;overflow-wrap:anywhere;scroll-margin-bottom:105px}
+.routePanel strong{font-size:16px}
+.routePanel button{float:right;font-size:23px;color:#174abb;width:38px;height:38px;background:white;border-radius:50%}
+.routePanel a{color:#154697}
 </style>
 <main></main>
 <script>
@@ -1569,6 +1577,7 @@ async function showAtlas(box,selected){
   skin(i);storeGuide('classic',!!i);layer.redraw()
  })
  const frame=box.querySelector('.mapFrame')
+ const routing=routeLayer(map,frame)
  mapFinder(box,map,frame,place)
  if(layer.isLoading())frame.classList.add('waiting')
  layer.on('load',()=>frame.classList.remove('waiting'))
@@ -1581,6 +1590,7 @@ async function showAtlas(box,selected){
  const markers={}
  function redraw(id){map.remove();showAtlas(box,id)}
  function place(id){
+  routing.clear()
   map.closePopup()
   if(id)map.setView(point(id)||[16.06,108.23],16)
   msg.innerHTML='<strong>Пересунь карту або торкнися місця</strong><br><small>Для визначення міста Photon отримає округлені координати точки.</small><div><button>Зберегти точку</button><button>Скасувати</button></div>'
@@ -1630,7 +1640,7 @@ async function showAtlas(box,selected){
   const route=document.createElement('button')
   route.className='routeTo'
   route.textContent='↗ Маршрут'
-  route.onclick=()=>directions(title,point(id))
+  route.onclick=()=>directions(title,point(id),routing.draw)
   card.insertBefore(route,edit)
   if(pics.length){
    const strip=document.createElement('section')
@@ -1652,7 +1662,7 @@ async function showAtlas(box,selected){
 }
 
 if(location.protocol==='https:'){
- const release=2026122210
+ const release=2026122211
  async function checkBuild(){
   try{
    const res=await fetch('./release.json?t='+Math.floor(Date.now()/60000),{cache:'no-store'})
@@ -1846,15 +1856,32 @@ function mapFinder(box,map,frame,place){
  }
 }
 
-function directions(title,point){
+function directions(title,point,draw){
  const dlg=document.createElement('dialog')
  dlg.className='detail directions'
  dlg.setAttribute('aria-labelledby','routeTitle')
- dlg.innerHTML='<button class="close" aria-label="Закрити">×</button><small>МАРШРУТ</small><h2 id="routeTitle"></h2><p>Від моєї геопозиції</p><div class="travelModes" role="group" aria-label="Спосіб пересування"><button>Пішки</button><button>Автомобілем</button><button>Транспортом</button></div><a target="_blank" rel="noopener noreferrer">Apple Maps ↗</a><a target="_blank" rel="noopener noreferrer">Google Maps ↗</a><p>Обраний навігатор отримає координати шпильки й визначить старт. Якщо геолокацію вимкнено, вкажи його вручну.</p>'
+ dlg.innerHTML='<button class="close" aria-label="Закрити">×</button><small>МАРШРУТ</small><h2 id="routeTitle"></h2><p>Від моєї геопозиції</p><div class="travelModes" role="group" aria-label="Спосіб пересування"><button>Пішки</button><button>Автомобілем</button><button>Громадським транспортом</button></div><button class="drawRoute">Показати на карті Nomadly</button><div class="routeStatus" role="status"></div><p class="routePrivacy">FOSSGIS отримає координати старту й фінішу та збереже запит у журналі сервера. Геолокація одноразова.</p><small>ІНШІ НАВІГАТОРИ</small><a target="_blank" rel="noopener noreferrer">Apple Maps ↗</a><a target="_blank" rel="noopener noreferrer">Google Maps ↗</a><p>Обраний навігатор отримає координати шпильки й визначить старт. Якщо геолокацію вимкнено, вкажи його вручну.</p>'
  dlg.querySelector('h2').textContent=title
  const buttons=dlg.querySelectorAll('.travelModes button'),[apple,google]=dlg.querySelectorAll('a')
+ const show=dlg.querySelector('.drawRoute'),status=dlg.querySelector('.routeStatus')
+ let selected=0,request
+ dlg.addEventListener('close',()=>request?.abort())
+ show.onclick=async()=>{
+  request=new AbortController()
+  const timer=setTimeout(()=>request.abort(),33000)
+  show.disabled=true;buttons.forEach(b=>b.disabled=true)
+  try{
+   await draw(point,title,selected,request.signal,text=>status.textContent=text)
+   if(request.signal.aborted)throw Error()
+   dlg.close()
+  }catch(e){status.textContent=request.signal.aborted?'Час очікування минув. Спробуй ще раз.':e.message}
+  finally{clearTimeout(timer);show.disabled=false;buttons.forEach(b=>b.disabled=false)}
+ }
  const dest=point.map(n=>Number(n).toFixed(6)).join(',')
  function mode(i){
+  selected=i
+  show.hidden=dlg.querySelector('.routePrivacy').hidden=i===2
+  status.textContent=i===2?'Громадський транспорт доступний у зовнішніх навігаторах.':'' 
   buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
   apple.href='https://maps.apple.com/?daddr='+dest+'&dirflg='+['w','d','r'][i]
   google.href='https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(dest)+'&travelmode='+['walking','driving','transit'][i]
@@ -1864,6 +1891,53 @@ function directions(title,point){
  dlg.querySelector('.close').onclick=()=>dlg.close()
  dlg.onclose=()=>dlg.remove()
  root.append(dlg);dlg.showModal()
+}
+
+let lastDirectionsRequest=0
+function routeLayer(map,frame){
+ const panel=document.createElement('div')
+ panel.className='routePanel';panel.hidden=true
+ panel.innerHTML='<button aria-label="Прибрати маршрут">×</button><strong></strong><div></div><small>OSRM · <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS</a> · © OpenStreetMap · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Виправити карту</a></small>'
+ frame.after(panel)
+ const group=L.layerGroup().addTo(map)
+ function clear(){group.clearLayers();panel.hidden=true}
+ panel.firstChild.onclick=clear
+ async function draw(point,title,mode,signal,update){
+  if(!navigator.geolocation)throw Error('Геолокація недоступна на цьому пристрої.')
+  update('Визначаю місце старту…')
+  const {coords}=await new Promise((ok,fail)=>navigator.geolocation.getCurrentPosition(ok,e=>fail(Error(e.code===1?'Дозволь геолокацію для Nomadly в налаштуваннях телефона.':'Не вдалося визначити старт. Спробуй ще раз.')),{enableHighAccuracy:true,maximumAge:0,timeout:14000}))
+  if(signal.aborted||map!==atlas)return
+  const origin=[coords.latitude,coords.longitude]
+  if(map.distance(origin,point)<12)throw Error('Ти вже поруч із цією шпилькою.')
+  const pair=p=>p[1].toFixed(5)+','+p[0].toFixed(5)
+  const url='https://routing.openstreetmap.de/routed-'+(mode?'car':'foot')+'/route/v1/driving/'+pair(origin)+';'+pair(point)+'?overview=full&geometries=geojson'
+  update('Будую маршрут…')
+  if(Date.now()-lastDirectionsRequest<1100)throw Error('Зачекай секунду й повтори спробу.')
+  lastDirectionsRequest=Date.now()
+  let data
+  try{
+   const res=await fetch(url,{signal,credentials:'omit',referrerPolicy:'origin'})
+   data=await res.json()
+  }catch{throw Error('Сервіс маршрутів недоступний. Спробуй пізніше.')}
+  if(signal.aborted||map!==atlas)return
+  const r=data.routes?.[0]
+  if(!r?.geometry?.coordinates?.length||data.waypoints?.some(w=>w.distance>500))throw Error('Не знайдено дороги між цими точками. Перевір місце або зміни спосіб пересування.')
+  const line=r.geometry.coordinates.map(([x,y])=>[y,x])
+  clear();map.closePopup()
+  const stroke=(pts,color,weight)=>L.polyline(pts,{color,weight,interactive:false}).addTo(group)
+  stroke(line,'#fff',10)
+  const path=stroke(line,'#174ce1',6)
+  L.circleMarker(origin,{color:'#fff',fillColor:'#174ce1',fillOpacity:1,radius:9,weight:3,interactive:false}).addTo(group)
+  const minutes=Math.max(1,Math.round(r.duration/60))
+  const time=(minutes>=60?Math.floor(minutes/60)+' год ':'')+(minutes%60?minutes%60+' хв':'')
+  const distance=r.distance>=1000?(r.distance/1000).toLocaleString('uk-UA',{maximumFractionDigits:1})+' км':Math.round(r.distance)+' м'
+  panel.querySelector('strong').textContent=(mode?'Автомобілем':'Пішки')+' · '+distance+' · ≈ '+time
+  panel.querySelector('div').textContent='До '+title+(coords.accuracy>100?' · Низька точність геолокації':'')
+  panel.hidden=false
+  map.fitBounds(path.getBounds().extend(origin).extend(point),{paddingTopLeft:[32,105],paddingBottomRight:[32,54],maxZoom:18,animate:false})
+  requestAnimationFrame(()=>frame.scrollIntoView({block:'center'}))
+ }
+ return {clear,draw}
 }
 </script><script>const cloud=window.supabase.createClient('https://esxocoksamxuslpufiwa.supabase.co','sb_publishable_Na4awUs4WBzTmefUdbcp7Q_gq-I8TR2',{auth:{storageKey:'nomadly-session',flowType:'pkce'}})
 const photoVault=cloud.storage.from('diary-images')
