@@ -207,6 +207,40 @@ dialog.viewer{position:fixed;inset:0;margin:0;border:0;padding:0;max-width:none;
 .cloudState{font-size:13px;font-weight:650;color:#126859}
 .profileN strong{overflow-wrap:anywhere}
 .profileN .out{width:100%}
+.geoFields{font-size:13px;margin-bottom:8px}
+.geoFields select{display:block;width:100%;font:inherit;font-size:16px;color:#102749;background:#fff;padding:11px;border:1px solid #ccd9ed;border-radius:14px;margin:6px 0 12px}
+.guide .passLink{display:block;width:100%;padding:17px 6px;color:#fff;background:linear-gradient(115deg,#194495,#265fed);border-radius:20px;margin:16px auto;font-size:16px;font-weight:750}
+.passBack{font-size:15px;color:#194cbd;margin:0 0 12px}
+.pass{font-size:14px;color:#4b607e}
+.passCover{position:relative;background:radial-gradient(circle at 85% 38%,#fff9e5 0 13%,transparent 37%),linear-gradient(130deg,#94cdfd,#f9f2dc);border-radius:25px 25px 0 0;padding:21px 16px;color:#102b62;overflow:hidden}
+.passCover small{letter-spacing:2px;font-size:10px;font-weight:850}
+main.guide .passCover h1{position:relative;z-index:1;font-size:clamp(20px,6vw,28px);line-height:1.1;letter-spacing:-.8px;margin:13px 0 17px}
+.passCover strong{font-size:14px;display:block;width:58%}
+.guide .passCover .mini{position:absolute;right:1%;top:17%;width:39%;mask-image:none;mix-blend-mode:multiply;isolation:isolate}
+.passCover .mini[data-outfit=VN]:after{content:"";position:absolute;inset:-6% 8% 70% 6%;background:repeating-conic-gradient(from 110deg at 50% 0,#c58b37 0deg,#ffdd85 2deg,#ffe6a2 6deg);clip-path:polygon(50% 0,100% 88%,76% 97%,50% 100%,20% 96%,0 88%);transform:rotate(-5deg);border-radius:30%}
+.passCover .mini[data-outfit=JP]:after{content:"";position:absolute;inset:71% 13% 0;background:linear-gradient(0deg,#e49744 14%,#ffe882 15% 30%,transparent 31%),linear-gradient(135deg,transparent 43%,#fff3dc 44% 50%,#ea668c 51%),linear-gradient(45deg,#cc3668 47%,white 48% 54%,#243664 55%);clip-path:polygon(21% 0,50% 35%,78% 0,100% 44%,86% 85%,72% 70%,72% 100%,28% 100%,28% 70%,14% 85%,0 44%)}
+.passCover .mini[data-outfit=JP]:before{content:"🌸";position:absolute;left:12%;top:12%;font-size:24px}
+.passCounts{display:grid;grid-template-columns:repeat(4,1fr);text-align:center;font-size:12px;background:#e4f2ff;border-top:2px dashed #abcce9;padding:13px 0;border-radius:0 0 22px 22px}
+.passCounts b{display:block;font-size:22px;color:#14449b}
+.pass h2{font-size:20px;color:#0a234a;margin:22px 0 11px}
+.stamps{display:flex;gap:10px;overflow:auto;padding:3px 1px}
+.stamps button{border:3px double currentColor;color:#146857;border-radius:22px;padding:7px;flex:0 0 113px;font-size:14px;overflow-wrap:anywhere;font-weight:800}
+.stamps button:nth-child(even){color:#af422f}
+.stamps button[aria-pressed=true]{background:#e4f5ef}
+.stamps b,.stamps small,.passPlace small{display:block}
+.stamps b{font-size:26px}
+.stamps small{font-size:11px;letter-spacing:1px}
+.passPhotos{position:relative}
+.passPhotos .slides img{flex:0 0 100%;width:100%;min-width:0;height:205px;object-fit:cover;scroll-snap-align:start;cursor:pointer}
+.passMedal,.passPlace{display:flex;align-items:center;gap:12px;padding:12px 8px;border-bottom:1px solid #dedfe4;width:100%;text-align:left;font-size:14px;font-weight:700;color:#142f54}
+.passMedal.won{background:#e7f6ef;border-radius:15px;margin-top:5px;color:#11604e;border:0}
+.passMedal span,.passPlace span{font-size:24px}
+.passMedal div,.passPlace div{flex:1;min-width:0;overflow-wrap:anywhere}
+.passMedal progress{display:block;width:100%;height:7px;accent-color:#158265}
+.passPlace small{font-size:13px;font-weight:500;color:#52657d}
+.guide .passCover .mini{mask-image:radial-gradient(ellipse at center,#000 61%,transparent 74%);max-width:138px}
+.passCover small{letter-spacing:1.4px}
+.passCover .mini[data-outfit=VN]:after{inset:0 8% 70% 6%;background:repeating-conic-gradient(from 110deg at 50% 0,#d59838 0deg,#ffdd85 3deg,#ffe6a2 9deg)}
 </style>
 <main></main>
 <script>
@@ -1157,11 +1191,13 @@ function dashboard(){
  root.className='guide'
  root.innerHTML='<header><div class="logo" role="img" aria-label="Nomadly"></div><button onclick="switchTab(2)">'+icon(3)+' Мій вибір</button></header><section></section><nav>'+['Для тебе','Збережене','Подорож','Карта'].map((v,i)=>'<button onclick="switchTab('+i+')" '+(i===tab?'aria-current="page"':'')+'>'+icon(i===3?5:i)+v+'</button>').join('')+'</nav>'
  const box=root.querySelector('section')
- if(tab===3)showAtlas(box)
+ if(tab===4)passport(box)
+ else if(tab===3)showAtlas(box)
  else if(tab===2){
  box.innerHTML='<h1>Моя подорож</h1><p>Зміни будь-яку відповідь, щоб я оновила добірку.</p>'+['Місто','Тривалість','Мета','Бюджет','Інтереси'].map((label,i)=>'<button class="tripRow" onclick="step='+i+';render()"><span><small>'+label+'</small>'+(!i?esc(city):i===4?[...likes].map(k=>qs[3][2][k]).join(', ')||'Без вподобань':qs[i-1][2][answers[i-1]])+'</span>›</button>').join('')+'<button class="go" id="restart">Нова подорож</button>'
  box.querySelector('h1').insertAdjacentHTML('afterend','<button class="profileBtn" onclick="accountPanel()">☁ Мій акаунт · Google</button><div class="cloudState"></div>')
  box.querySelector('.cloudState').textContent=notice||lastState()
+ box.querySelector('.cloudState').insertAdjacentHTML('afterend','<button class="passLink" onclick="switchTab(4)">✦　Паспорт мандрівника　›</button>')
  box.querySelector('#restart').onclick=()=>{step=0;answers=[];city='';likes.clear();storeGuide('trip',null);render()}
  }else{
  const hints=['Почнімо з мосту Дракона.','Знайдемо зручне місце для ноутбука.','Почнімо з бібліотеки й мовної практики.','Спершу розберемося зі зв’язком і банком.']
@@ -1175,7 +1211,7 @@ function dashboard(){
  }
  window.scrollTo(0,0)
 }
-function switchTab(i){tab=i;filter='all';dashboard()}
+function switchTab(i){if(i===4||tab===4)window.scrollTo(0,0);tab=i;filter='all';dashboard()}
 
 function servicePanel(box,id){
  box.dataset.service=id
@@ -1440,6 +1476,7 @@ function pinEditor(existing,point,finish,placeId){
  const form=dlg.firstChild,[name,file]=form.querySelectorAll('input'),note=form.querySelector('textarea'),tray=form.querySelector('.thumbs'),[submit,cancel,del]=form.querySelectorAll('button'),status=form.querySelector('[role=status]')
  name.value=existing?.title||'';note.value=existing?.note||''
  if(placeId){name.readOnly=true;note.parentElement.hidden=true;form.querySelector('h2').textContent='Фото місця';submit.textContent='Зберегти фото'}
+ const readGeo=placeId?()=>({}):geoFields(form,existing,point)
  const photos=[...pinPictures(existing)]
  function display(){
   tray.replaceChildren()
@@ -1470,7 +1507,7 @@ function pinEditor(existing,point,finish,placeId){
  async function persist(drop){
   submit.disabled=cancel.disabled=true;if(del)del.disabled=true
   const id=existing?.id||'pin-'+crypto.randomUUID()
-  const data={id,title:name.value.trim(),point,photos,note:note.value.trim(),done:existing?.done||Date.now()}
+  const data={...readGeo(),id,title:name.value.trim(),point,photos,note:note.value.trim(),done:existing?.done||Date.now()}
   try{await pinStore('readwrite',store=>drop||(placeId&&!photos.length)?store.delete(id):store.put(data))}
   catch{status.textContent='Не вдалося зберегти зміни. Перевір вільне місце.';submit.disabled=cancel.disabled=false;if(del)del.disabled=false;return}
   dlg.close();finish(drop?null:placeId||id)
@@ -1587,7 +1624,7 @@ async function showAtlas(box,selected){
 }
 
 if(location.protocol==='https:'){
- const release=2026122207
+ const release=2026122208
  async function checkBuild(){
   try{
    const res=await fetch('./release.json?t='+Math.floor(Date.now()/60000),{cache:'no-store'})
@@ -1601,6 +1638,88 @@ if(location.protocol==='https:'){
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkBuild()})
  checkBuild()
+}
+
+const regions=new Intl.DisplayNames(['uk'],{type:'region'})
+const codes='AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW'.split(' ')
+const regionName=c=>codes.includes(c)?regions.of(c):''
+const flag=c=>codes.includes(c)?String.fromCodePoint(...[...c].map(x=>127397+x.charCodeAt(0))):'🌏'
+function geography(pin,point){
+ if(pin&&Object.hasOwn(pin,'country'))return {country:pin.country,city:pin.city||''}
+ const [lat,lng]=point||[]
+ return lat>15.98&&lat<16.115&&lng>108.14&&lng<108.265?{country:'VN',city:'Дананг',guess:true}:{country:'',city:''}
+}
+function geoFields(form,pin,point){
+ const geo=geography(pin,point)
+ const area=document.createElement('div')
+ area.className='geoFields'
+ area.innerHTML='<label>Країна<select><option value="">Обрати країну</option></select></label><label>Місто<input maxlength="70" placeholder="Назва міста"></label>'
+ const select=area.querySelector('select'),town=area.querySelector('input')
+ for(const c of [...codes].sort((a,b)=>regionName(a).localeCompare(regionName(b),'uk')))select.add(new Option(flag(c)+' '+regionName(c),c))
+ select.value=geo.country;town.value=geo.city
+ select.onchange=()=>{if(geo.guess&&town.value===geo.city)town.value=''}
+ if(geo.guess)area.append('Дананг визначено приблизно. Перевір місце.')
+ form.querySelector('label').after(area)
+ return ()=>({country:select.value,city:town.value.trim()})
+}
+function cityKey(p){
+ const key=p.city?.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f\s-]/g,'').replace(/đ/g,'d')
+ return p.country+':'+(p.country==='VN'&&key==='дананг'?'danang':key)
+}
+async function passport(box){
+ box.innerHTML='<button class="passBack" onclick="switchTab(2)">‹ Моя подорож</button><div class="pass">Відкриваю паспорт…</div>'
+ const page=box.querySelector('.pass')
+ let all
+ try{all=await pinStore('readonly',s=>s.getAll())}catch{page.textContent='Не вдалося прочитати шпильки. Відкрий паспорт ще раз.';return}
+ if(!page.isConnected)return
+ const own=all.filter(p=>!p.id.startsWith('album:'))
+ const pins=own.map(p=>({...p,...geography(p,p.point)}))
+ for(const [id,v] of Object.entries(journal)){
+  if(v.done&&Object.hasOwn(guide,id)&&(v.point||placesXY[id]))pins.push({...v,id,title:guide[id][1],country:'VN',city:'Дананг'})
+ }
+ pins.sort((a,b)=>b.done-a.done)
+ const countries=[...new Set(pins.map(p=>p.country).filter(regionName))]
+ const cities=new Set(pins.filter(p=>p.city&&p.country).map(cityKey))
+ const pics=all.slice().sort((a,b)=>b.done-a.done).flatMap(pinPictures)
+ const medals=[['📍','Перший крок',pins.length,1,'місце'],['📸','Фотолітопис',pics.length,5,'фото'],['🧭','Міські відкриття',cities.size,3,'міста'],['🌍','Без кордонів',countries.length,2,'країни'],['🏅','Колекція пригод',pins.length,10,'місць']]
+ page.innerHTML=`<div class="passCover"><small>NOMADLY　✦　PASSPORT</small><h1>Паспорт<br>мандрівника</h1><div class="nomi mini" data-mood="joy" aria-hidden="true"></div><strong></strong></div>
+ <div class="passCounts">${[[countries.length,'Країни'],[cities.size,'Міста'],[pins.length,'Місця'],[pics.length,'Фото']].map(([v,t])=>'<span><b>'+v+'</b>'+t+'</span>').join('')}</div>
+ <h2>Мої штампи</h2><div class="stamps"></div>
+ <h2>Фотоальбом</h2><div class="passPhotos"></div>
+ <h2>Нагороди · ${medals.filter(m=>m[2]>=m[3]).length} / ${medals.length}</h2>
+ ${medals.map(([icon,label,n,goal,unit])=>'<div class="passMedal '+(n>=goal?'won':'')+'"><span>'+icon+'</span><div>'+label+'<progress max="'+goal+'" value="'+Math.min(n,goal)+'"></progress></div><small>'+(n>=goal?'✓ '+goal+' '+unit:n+' / '+goal+' '+unit)+'</small></div>').join('')}
+ <h2>Мої місця</h2><div class="passPlaces"></div><button class="go" onclick="switchTab(3)">Відкрити карту</button>`
+ const stamps=page.querySelector('.stamps')
+ function dress(c){
+  const nomi=page.querySelector('.nomi')
+  nomi.dataset.outfit=c||''
+  page.querySelector('strong').textContent=c?flag(c)+' '+regionName(c):'Світ чекає!'
+  for(const b of stamps.children)b.setAttribute('aria-pressed',String(b.dataset.code===c))
+ }
+ for(const c of countries){
+  const stamp=document.createElement('button')
+  const first=pins.filter(p=>p.country===c).pop()
+  stamp.dataset.code=c
+  stamp.innerHTML='<b>'+flag(c)+'</b>'+esc(regionName(c))+'<small>'+new Date(first.done).toLocaleDateString('uk-UA')+'</small>'
+  stamp.onclick=()=>dress(c)
+  stamps.append(stamp)
+ }
+ dress(countries[0])
+ if(!countries.length)stamps.textContent='Вкажи країну у шпильці, щоб отримати перший штамп.'
+ const gallery=page.querySelector('.passPhotos')
+ if(pics.length)album(gallery,pics)
+ else gallery.textContent='Додай фото до шпильки на карті.'
+ const list=page.querySelector('.passPlaces')
+ if(!pins.length)list.textContent='Познач перше місце на карті.'
+ for(const p of pins){
+  const source=own.find(v=>v.id===p.id)
+  const row=document.createElement(source?'button':'div')
+  row.className='passPlace'
+  const address=[p.city,regionName(p.country)].filter(Boolean).join(', ')
+  row.innerHTML='<span>'+flag(p.country)+'</span><div>'+esc(p.title)+'<small>'+esc(address||'Додати місто й країну')+(p.guess?' · приблизно':'')+'</small></div>'+(source?'✎':'')
+  if(source)row.onclick=()=>pinEditor(source,p.point,()=>passport(box))
+  list.append(row)
+ }
 }
 </script><script>const cloud=window.supabase.createClient('https://esxocoksamxuslpufiwa.supabase.co','sb_publishable_Na4awUs4WBzTmefUdbcp7Q_gq-I8TR2',{auth:{storageKey:'nomadly-session',flowType:'pkce'}})
 const photoVault=cloud.storage.from('diary-images')
