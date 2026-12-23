@@ -268,6 +268,11 @@ main.guide .passCover h1{position:relative;z-index:1;font-size:clamp(20px,6vw,28
 .routePanel strong{font-size:16px}
 .routePanel button{float:right;font-size:23px;color:#174abb;width:38px;height:38px;background:white;border-radius:50%}
 .routePanel a{color:#154697}
+.walkControls{clear:both;margin:10px 0;font-size:13px}
+.walkControls progress{display:block;width:100%;height:10px;accent-color:#1655de;margin-bottom:7px}
+.routePanel .walkControls button{display:block;float:none;width:100%;height:auto;min-height:44px;font-size:15px;background:#154ddb;color:white;border-radius:22px;margin:10px 0 0}
+.routePanel .walkControls.tracking button{background:#fff;color:#163e97}
+.routePanel .walkControls button[hidden]{display:none}
 </style>
 <main></main>
 <script>
@@ -1662,7 +1667,7 @@ async function showAtlas(box,selected){
 }
 
 if(location.protocol==='https:'){
- const release=2026122211
+ const release=2026122212
  async function checkBuild(){
   try{
    const res=await fetch('./release.json?t='+Math.floor(Date.now()/60000),{cache:'no-store'})
@@ -1839,7 +1844,11 @@ function mapFinder(box,map,frame,place){
    }
   }catch{if(live()&&n===sequence)status.textContent='Пошук недоступний. Спробуй пізніше або вибери точку вручну.'}
  }
+ map.on('routestart',()=>{if(dot){dot.remove();range.remove();dot=null;status.textContent=''}})
  locate.onclick=()=>{
+  if(box.querySelector('.walkControls.tracking')){
+   map.fire('walkcenter');return
+  }
   if(!navigator.geolocation){status.textContent='Геолокація недоступна.';return}
   locate.disabled=true;sequence++;hits.replaceChildren();status.textContent='Визначаю твоє місце…'
   navigator.geolocation.getCurrentPosition(({coords})=>{
@@ -1900,7 +1909,9 @@ function routeLayer(map,frame){
  panel.innerHTML='<button aria-label="Прибрати маршрут">×</button><strong></strong><div></div><small>OSRM · <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS</a> · © OpenStreetMap · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Виправити карту</a></small>'
  frame.after(panel)
  const group=L.layerGroup().addTo(map)
- function clear(){group.clearLayers();panel.hidden=true}
+ let releaseWalk
+ function clear(){releaseWalk?.();releaseWalk=null;group.clearLayers();panel.hidden=true}
+ map.once('unload',clear)
  panel.firstChild.onclick=clear
  async function draw(point,title,mode,signal,update){
   if(!navigator.geolocation)throw Error('Геолокація недоступна на цьому пристрої.')
@@ -1925,19 +1936,121 @@ function routeLayer(map,frame){
   const line=r.geometry.coordinates.map(([x,y])=>[y,x])
   clear();map.closePopup()
   const stroke=(pts,color,weight)=>L.polyline(pts,{color,weight,interactive:false}).addTo(group)
+  map.fire('routestart')
   stroke(line,'#fff',10)
+  if(!mode)stroke(line,'#98a8be',5)
   const path=stroke(line,'#174ce1',6)
-  L.circleMarker(origin,{color:'#fff',fillColor:'#174ce1',fillOpacity:1,radius:9,weight:3,interactive:false}).addTo(group)
+  const marker=L.circleMarker(origin,{color:'#fff',fillColor:'#174ce1',fillOpacity:1,radius:9,weight:3,interactive:false}).addTo(group)
   const minutes=Math.max(1,Math.round(r.duration/60))
   const time=(minutes>=60?Math.floor(minutes/60)+' год ':'')+(minutes%60?minutes%60+' хв':'')
   const distance=r.distance>=1000?(r.distance/1000).toLocaleString('uk-UA',{maximumFractionDigits:1})+' км':Math.round(r.distance)+' м'
   panel.querySelector('strong').textContent=(mode?'Автомобілем':'Пішки')+' · '+distance+' · ≈ '+time
   panel.querySelector('div').textContent='До '+title+(coords.accuracy>100?' · Низька точність геолокації':'')
   panel.hidden=false
+  if(!mode&&line.length>1)releaseWalk=liveWalk(panel,map,line,r,marker,path)
   map.fitBounds(path.getBounds().extend(origin).extend(point),{paddingTopLeft:[32,105],paddingBottomRight:[32,54],maxZoom:18,animate:false})
   requestAnimationFrame(()=>frame.scrollIntoView({block:'center'}))
  }
  return {clear,draw}
+}
+
+// Project each fix onto the route, measuring along the street geometry.
+function walkMatcher(line){
+ const lengths=[0]
+ for(let i=1;i<line.length;i++)lengths.push(lengths[i-1]+L.latLng(line[i-1]).distanceTo(line[i]))
+ const total=lengths.at(-1)
+ let previous=0
+ return point=>{
+  const xScale=111195*Math.cos(point[0]*Math.PI/180)
+  let best={score:Infinity}
+  for(let i=1;i<line.length;i++){
+   const [a,b]=line[i-1],[c,d]=line[i]
+   const x=(b-point[1])*xScale,y=(a-point[0])*111195
+   const dx=(d-b)*xScale,dy=(c-a)*111195
+   const t=Math.min(1,Math.max(0,-(x*dx+y*dy)/(dx*dx+dy*dy||1)))
+   const gap=Math.hypot(x+t*dx,y+t*dy)
+   const along=lengths[i-1]+t*(lengths[i]-lengths[i-1])
+   const score=gap+Math.min(9,Math.abs(previous-along)*.08)
+   if(score<best.score)best={score,gap,along,i,at:[a+t*(c-a),b+t*(d-b)]}
+  }
+  if(best.gap<45)previous=best.along
+  return {...best,fraction:total?best.along/total:0}
+ }
+}
+function liveWalk(panel,map,line,r,marker,path){
+ const controls=document.createElement('section')
+ controls.className='walkControls'
+ controls.innerHTML='<progress max="1" value="0" aria-label="Пройдено"></progress><div role="status">Геопозиція оновлюється, поки карта відкрита й екран активний.</div><button>Почати прогулянку</button>'
+ panel.querySelector('small').before(controls)
+ const button=controls.querySelector('button'),status=controls.querySelector('div'),bar=controls.querySelector('progress'),headline=panel.querySelector('strong')
+ const center=()=>{map.setView(marker.getLatLng(),17);frameWalk()}
+ map.on('walkcenter',center)
+ const match=walkMatcher(line)
+ let active=false,watch=null,serial=0,stale,started=false
+ function pause(){
+  serial++;clearTimeout(stale)
+  if(watch!==null)navigator.geolocation.clearWatch(watch)
+  watch=null
+ }
+ function stop(text){
+  controls.classList.remove('tracking');active=false;pause()
+  status.textContent=text
+  button.textContent='Продовжити прогулянку'
+ }
+ function fix({coords}){
+  const pt=[coords.latitude,coords.longitude]
+  clearTimeout(stale)
+  stale=setTimeout(()=>status.textContent='Немає свіжої геопозиції. Показано останні дані.',25000)
+  if(coords.accuracy>50){status.textContent='Низька точність GPS. Чекаю на точнішу позицію.';return}
+  marker.setLatLng(pt).bringToFront()
+  if(!started){map.setView(pt,17,{animate:false});started=true}
+  else if(!map.getBounds().pad(-.22).contains(pt))map.panTo(pt,{animate:false})
+  const m=match(pt)
+  if(m.gap>Math.max(32,coords.accuracy)){
+   headline.textContent='Ти поза маршрутом'
+   status.textContent='Повернись до синьої лінії або проклади маршрут заново.'
+   return
+  }
+  const left=Math.max(0,1-m.fraction)
+  const metres=Math.round(r.distance*left)
+  const mins=Math.max(1,Math.round(r.duration*left/60))
+  const distance=metres>=1000?(metres/1000).toLocaleString('uk-UA',{maximumFractionDigits:2})+' км':metres+' м'
+  bar.value=m.fraction
+  path.setLatLngs([m.at,...line.slice(m.i)])
+  headline.textContent='Залишилось '+distance+' · ≈ '+mins+' хв'
+  status.textContent='Пройдено '+Math.min(99,Math.round(m.fraction*100))+' % · точність ±'+Math.ceil(coords.accuracy)+' м'
+  if(metres<=15&&map.distance(pt,line.at(-1))<=20&&coords.accuracy<=25){
+   stop('Відстеження завершено.');button.hidden=true;bar.value=1
+   headline.textContent='Ти біля кінця маршруту!'
+  }
+ }
+ function start(){
+  pause()
+  if(!active||document.hidden)return
+  const token=serial
+  status.textContent='Оновлюю геопозицію…'
+  watch=navigator.geolocation.watchPosition(pos=>{if(token===serial)fix(pos)},err=>{
+   if(token!==serial)return
+   if(err.code===1)stop('Немає дозволу на геолокацію.')
+   else status.textContent='Чекаю на сигнал GPS. Показано останні дані.'
+  },{enableHighAccuracy:true,maximumAge:0,timeout:18000})
+ }
+ button.onclick=()=>{
+  if(active)return stop('Геолокацію зупинено.')
+  map.fire('routestart');controls.classList.add('tracking');active=true;started=false;button.textContent='Зупинити відстеження'
+  start()
+  frameWalk()
+ }
+ function frameWalk(){map.getContainer().scrollIntoView({block:'center'})}
+ document.addEventListener('visibilitychange',start)
+ window.addEventListener('pagehide',pause)
+ window.addEventListener('pageshow',start)
+ return ()=>{
+  active=false;pause();controls.remove();map.off('walkcenter',center)
+  document.removeEventListener('visibilitychange',start)
+  window.removeEventListener('pagehide',pause)
+  window.removeEventListener('pageshow',start)
+ }
 }
 </script><script>const cloud=window.supabase.createClient('https://esxocoksamxuslpufiwa.supabase.co','sb_publishable_Na4awUs4WBzTmefUdbcp7Q_gq-I8TR2',{auth:{storageKey:'nomadly-session',flowType:'pkce'}})
 const photoVault=cloud.storage.from('diary-images')
