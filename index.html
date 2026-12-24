@@ -273,6 +273,23 @@ main.guide .passCover h1{position:relative;z-index:1;font-size:clamp(20px,6vw,28
 .routePanel .walkControls button{display:block;float:none;width:100%;height:auto;min-height:44px;font-size:15px;background:#154ddb;color:white;border-radius:22px;margin:10px 0 0}
 .routePanel .walkControls.tracking button{background:#fff;color:#163e97}
 .routePanel .walkControls button[hidden]{display:none}
+.nearTools,.nearResults{border-radius:21px;background:#e7f2ff;padding:12px 14px;margin:10px 0;color:#102e60;font-size:14px}
+.nearTools summary{cursor:pointer;color:#114bb8;font-weight:800;font-size:16px}
+.nearChoices,.nearScope{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.nearChoices button,.nearScope select,.nearRow>button:last-child{min-height:40px;padding:7px 10px;border:0;border-radius:20px;background:white;color:#154494;font-size:13px;font-weight:650}
+.nearScope select{flex:auto;min-width:0;font-size:16px}
+.nearChoices button[aria-pressed=true],.nearTools .nearSearch{background:#144ad2;color:white}
+.nearTools .nearSearch{width:100%;margin-top:9px;border-radius:24px;min-height:44px;font-size:15px}
+.nearTools [role=status]:not(:empty){margin-top:8px}
+.nearTools small,.nearResults small{display:block;color:#506583;font-size:12px}
+.aiming .nearTools,.aiming .nearResults{display:none}
+#atlas .nearDot,.nearRow b{border:2px solid white;background:#08796e;color:white;display:grid;place-items:center;border-radius:50%;font:750 14px system-ui;box-shadow:0 2px 6px #052f5350}
+.nearResults .nearClose{float:right;font-size:23px;color:#154494;width:36px;height:36px;border-radius:50%;background:white}
+.nearList{clear:both;max-height:290px;overflow:auto;margin-top:9px}
+.nearRow,.nearRow>button:first-child{display:flex;align-items:center;gap:8px}
+.nearRow{border-top:1px solid #cedef4;padding:8px 0}
+.nearRow>button:first-child{flex:1;min-width:0;text-align:left;font-size:14px;overflow-wrap:anywhere;padding:4px 0;color:#102e60}
+.nearRow b{flex:none;width:26px;height:26px;font-size:12px}
 </style>
 <main></main>
 <script>
@@ -1584,6 +1601,7 @@ async function showAtlas(box,selected){
  const frame=box.querySelector('.mapFrame')
  const routing=routeLayer(map,frame)
  mapFinder(box,map,frame,place)
+ nearbyPlaces(box,map,frame,routing)
  if(layer.isLoading())frame.classList.add('waiting')
  layer.on('load',()=>frame.classList.remove('waiting'))
  const fit=()=>pins.length?map.fitBounds(pins.map(point),{paddingTopLeft:[40,112],paddingBottomRight:[40,55],maxZoom:15}):map.setView([16.06,108.23],12)
@@ -1595,6 +1613,7 @@ async function showAtlas(box,selected){
  const markers={}
  function redraw(id){map.remove();showAtlas(box,id)}
  function place(id){
+  map.fire('nearclear')
   routing.clear()
   map.closePopup()
   if(id)map.setView(point(id)||[16.06,108.23],16)
@@ -1667,7 +1686,7 @@ async function showAtlas(box,selected){
 }
 
 if(location.protocol==='https:'){
- const release=2026122213
+ const release=2026122214
  async function checkBuild(){
   try{
    const res=await fetch('./release.json?t='+Math.floor(Date.now()/60000),{cache:'no-store'})
@@ -1946,6 +1965,7 @@ function routeLayer(map,frame){
   const border=stroke(line,'#fff',10)
   const base=!mode&&stroke(line,'#98a8be',5)
   const path=stroke(line,'#174ce1',6)
+  L.circleMarker(point,{color:'#fff',fillColor:'#d84726',fillOpacity:1,radius:8,weight:3,interactive:false}).addTo(group)
   const marker=L.circleMarker(origin,{color:'#fff',fillColor:'#174ce1',fillOpacity:1,radius:9,weight:3,interactive:false}).addTo(group)
   const minutes=Math.max(1,Math.round(r.duration/60))
   const time=(minutes>=60?Math.floor(minutes/60)+' год ':'')+(minutes%60?minutes%60+' хв':'')
@@ -2101,6 +2121,104 @@ function liveWalk(panel,map,line,r,marker,path,border,base,destination,rebuild){
   document.removeEventListener('visibilitychange',start)
   window.removeEventListener('pagehide',pause)
   window.removeEventListener('pageshow',start)
+ }
+}
+
+function nearbyPlaces(box,map,frame,routing){
+ const types=[
+  ['☕','Кав’ярні','amenity:cafe'],
+  ['🍜','Де поїсти','amenity:restaurant','amenity:fast_food'],
+  ['📷','Цікаві місця','tourism:attraction','tourism:museum','tourism:viewpoint','historic:monument'],
+  ['🏧','Банкомати','amenity:atm'],
+  ['💱','Обмінники','amenity:bureau_de_change'],
+  ['💊','Аптеки','amenity:pharmacy'],
+  ['🏥','Лікарні й клініки','amenity:hospital','amenity:clinic'],
+  ['🛒','Супермаркети','shop:supermarket','shop:convenience'],
+  ['🐾','Майданчики для собак','leisure:dog_park']
+ ]
+ const tools=document.createElement('details'),results=document.createElement('section')
+ tools.className='nearTools';results.className='nearResults';results.hidden=true
+ tools.innerHTML='<summary>⌖　Що є поруч?</summary><div class="nearChoices"></div><div class="nearScope"><select aria-label="Центр пошуку"><option>Біля мене</option><option>Центр карти</option></select><select aria-label="Радіус пошуку"><option value="1">1 км</option><option selected value="2">2 км</option><option value="5">5 км</option></select></div><small>Photon отримає округлені координати центру пошуку. Дані OpenStreetMap можуть бути неповними.</small><button class="nearSearch">Знайти місця</button><div role="status"></div>'
+ frame.before(tools);frame.after(results)
+ const [scope,radius]=tools.querySelectorAll('select'),find=tools.querySelector('.nearSearch'),status=tools.lastChild
+ let category=0,version=0
+ const layer=L.layerGroup().addTo(map)
+ function clear(){
+  version++;layer.clearLayers();results.hidden=true;results.replaceChildren()
+  status.textContent='';find.disabled=false
+ }
+ map.on('unload routestart nearclear',clear)
+ const choices=types.map(([emoji,label],i)=>{
+  const b=document.createElement('button')
+  b.textContent=emoji+' '+label
+  b.setAttribute('aria-pressed',String(!i))
+  b.onclick=()=>{clear();category=i;choices.forEach((el,n)=>el.setAttribute('aria-pressed',String(n===i)))}
+  tools.querySelector('.nearChoices').append(b)
+  return b
+ })
+ scope.onchange=radius.onchange=clear
+ find.onclick=async()=>{
+  clear()
+  const token=version,byMap=scope.selectedIndex===1,km=Number(radius.value)
+  const [emoji,label,...tags]=types[category]
+  const current=()=>token===version&&map===atlas&&box.isConnected
+  find.disabled=true
+  let center=map.getCenter().wrap()
+  try{
+   if(!byMap){
+    status.textContent='Визначаю геопозицію…'
+    try{
+     const {coords}=await new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(ok,no,{timeout:12000,maximumAge:30000,enableHighAccuracy:true}))
+     center=L.latLng(coords.latitude,coords.longitude)
+    }catch{
+     if(current()){scope.selectedIndex=1;status.textContent='Геопозиція недоступна. Пересунь карту й натисни «Знайти місця» для пошуку від центру.'}
+     return
+    }
+   }
+   if(!current())return
+   status.textContent='Шукаю місця…'
+   const query=new URLSearchParams({lat:center.lat.toFixed(3),lon:center.lng.toFixed(3),radius:km+.08,limit:20})
+   tags.forEach(tag=>query.append('osm_tag',tag))
+   const rows=await photon('reverse',query)
+   if(!current())return
+   const seen=new Set(),hits=[]
+   for(const row of rows){
+    const p=row.properties,[lng,lat]=row.geometry.coordinates,pt=[lat,lng]
+    const key=p.osm_type+':'+p.osm_id
+    if(!tags.includes(p.osm_key+':'+p.osm_value)||seen.has(key)||center.distanceTo(pt)>km*1000)continue
+    seen.add(key)
+    const title=p.name||p['name:uk']||p['name:en']||p.operator||label
+    hits.push({pt,title,d:center.distanceTo(pt),street:[p.street,p.housenumber].filter(Boolean).join(' ')})
+   }
+   hits.sort((a,b)=>a.d-b.d)
+   if(!hits.length){status.textContent='У цьому радіусі немає результатів. Спробуй інший район або більший радіус.';return}
+   tools.open=false;status.textContent='';map.closePopup()
+   results.hidden=false
+   results.innerHTML='<button class="nearClose" aria-label="Прибрати знайдені місця">×</button><strong></strong><small></small><div class="nearList"></div>'
+   results.querySelector('strong').textContent=emoji+' '+label+' · '+hits.length
+   results.querySelector('small').textContent='Навпростець '+(byMap?'від центру пошуку':'від тебе')+' · до '+km+' км'
+   results.firstChild.onclick=clear
+   const bounds=L.latLngBounds([center])
+   L.circleMarker(center,{radius:7,color:'white',weight:3,fillColor:byMap?'#e27428':'#145fe9',fillOpacity:1,interactive:false}).addTo(layer)
+   hits.forEach(({pt,title,street,d},i)=>{
+    const dist=d<1000?Math.round(d)+' м':(d/1000).toLocaleString('uk-UA',{maximumFractionDigits:2})+' км'
+    const marker=L.marker(pt,{title,alt:title,zIndexOffset:500,icon:L.divIcon({className:'nearDot',html:String(i+1),iconSize:[32,32]})}).addTo(layer)
+    bounds.extend(pt)
+    const card=document.createElement('div'),row=document.createElement('div')
+    card.className='pininfo';row.className='nearRow'
+    const content='<strong>'+esc(String(title))+'</strong><small>'+esc(street?street+' · ':'')+dist+'</small>'
+    card.innerHTML=content+'<button class="routeTo">↗ Маршрут</button>'
+    row.innerHTML='<button><b>'+(i+1)+'</b><span>'+content+'</span></button><button>Маршрут</button>'
+    const go=()=>directions(title,pt,routing.draw)
+    card.lastChild.onclick=row.lastChild.onclick=go
+    row.firstChild.onclick=()=>{map.setView(pt,17,{animate:false});marker.openPopup();frame.scrollIntoView({block:'center'})}
+    marker.bindPopup(card,{maxWidth:208,minWidth:156})
+    results.lastChild.append(row)
+   })
+   map.fitBounds(bounds,{paddingTopLeft:[33,92],paddingBottomRight:[33,50],maxZoom:17,animate:false})
+   frame.scrollIntoView({block:'center'})
+  }catch{if(current())status.textContent='Зараз пошук недоступний. Перевір інтернет і повтори пізніше.'}
+  finally{if(current())find.disabled=false}
  }
 }
 </script><script>const cloud=window.supabase.createClient('https://esxocoksamxuslpufiwa.supabase.co','sb_publishable_Na4awUs4WBzTmefUdbcp7Q_gq-I8TR2',{auth:{storageKey:'nomadly-session',flowType:'pkce'}})
